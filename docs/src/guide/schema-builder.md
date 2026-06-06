@@ -691,7 +691,35 @@ knex.schema.createTable('events', (table) => {
 Adds created_at and updated_at columns on the database, setting each to datetime types. When true is passed as the first argument a timestamp type is used instead. Both columns default to being not null and using the current timestamp when true is passed as the second argument. Note that on MySQL the .timestamps() only have seconds precision, to get better precision use the .datetime or .timestamp methods directly with precision. If useCamelCase is true, the name of columns are createdAt and updatedAt.
 
 ::: info
-PostgreSQL `updated_at` field will not automatically be updated. Please see this [issue](https://github.com/knex/knex/issues/1928 'issue') for details
+PostgreSQL `updated_at` columns created by `table.timestamps()` do not automatically update when a row is updated. When `defaultToNow` is true, Knex uses `CURRENT_TIMESTAMP` as the default value for inserts, but PostgreSQL has no native column-level `ON UPDATE` clause. Use a trigger or update the column from your application code.
+
+For example, this migration keeps `updated_at` current for a `users` table:
+
+```js
+exports.up = async function up(knex) {
+  await knex.schema.raw(`
+    CREATE OR REPLACE FUNCTION set_updated_at()
+    RETURNS trigger AS $$
+    BEGIN
+      NEW.updated_at := NOW();
+      RETURN NEW;
+    END;
+    $$ LANGUAGE plpgsql;
+
+    CREATE TRIGGER users_updated_at
+    BEFORE UPDATE ON public.users
+    FOR EACH ROW
+    EXECUTE FUNCTION set_updated_at();
+  `);
+};
+
+exports.down = async function down(knex) {
+  await knex.schema.raw(`
+    DROP TRIGGER IF EXISTS users_updated_at ON public.users;
+    DROP FUNCTION IF EXISTS set_updated_at();
+  `);
+};
+```
 :::
 
 ```js
